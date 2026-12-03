@@ -14,11 +14,16 @@ export class AiConfigError extends ConfigError {
 
 export const SUPPORTED_PROVIDERS = Object.freeze(['fake'])
 
-// timeoutMs is a placeholder: S5 sets the real value against the verified function duration limit.
+// Locked A5.1 hard ceilings. Configuration may lower these values; it can never raise them.
+export const AI_HARD_CEILINGS = Object.freeze({ maxOutputTokens: 1400, inputCharBudget: 60000, historyMaxMessages: 40 })
+
+// timeoutMs (30000) is the current development/fallback request deadline. It is enforced with AbortSignal.timeout in
+// the generate route. It is revalidated against the measured Vercel function duration before any real provider is
+// enabled; no duration value is assumed here.
 export const AI_DEFAULTS = Object.freeze({
-  maxOutputTokens: 1500,
-  inputCharBudget: 60000,
-  historyMaxMessages: 40,
+  maxOutputTokens: AI_HARD_CEILINGS.maxOutputTokens,
+  inputCharBudget: AI_HARD_CEILINGS.inputCharBudget,
+  historyMaxMessages: AI_HARD_CEILINGS.historyMaxMessages,
   timeoutMs: 30000,
 })
 
@@ -60,9 +65,9 @@ export function loadAiConfig(env = process.env) {
   return Object.freeze({
     provider,
     model,
-    maxOutputTokens: wholeNumber(env, 'AI_MAX_OUTPUT_TOKENS', AI_DEFAULTS.maxOutputTokens, 1, 8192),
-    inputCharBudget: wholeNumber(env, 'AI_INPUT_CHAR_BUDGET', AI_DEFAULTS.inputCharBudget, 1000, 400000),
-    historyMaxMessages: wholeNumber(env, 'AI_HISTORY_MAX_MESSAGES', AI_DEFAULTS.historyMaxMessages, 1, 200),
+    maxOutputTokens: wholeNumber(env, 'AI_MAX_OUTPUT_TOKENS', AI_DEFAULTS.maxOutputTokens, 1, AI_HARD_CEILINGS.maxOutputTokens),
+    inputCharBudget: wholeNumber(env, 'AI_INPUT_CHAR_BUDGET', AI_DEFAULTS.inputCharBudget, 1000, AI_HARD_CEILINGS.inputCharBudget),
+    historyMaxMessages: wholeNumber(env, 'AI_HISTORY_MAX_MESSAGES', AI_DEFAULTS.historyMaxMessages, 1, AI_HARD_CEILINGS.historyMaxMessages),
     timeoutMs: wholeNumber(env, 'AI_TIMEOUT_MS', AI_DEFAULTS.timeoutMs, 1000, 120000),
   })
 }

@@ -7,7 +7,7 @@
 // Failures a caller must tell apart:
 //   AiProviderError   thrown by the provider, passed through untouched (timeout, unavailable, rate_limited, ...)
 //   AiOutputError     the provider answered, but the answer is unusable (reason: malformed_result, invalid_text,
-//                     blank, oversize). Nothing about the text is kept in the error.
+//                     blank, oversize, truncated). Nothing about the text is kept in the error.
 //   PromptError       the conversation's mentor id has no trusted prompt (no fallback exists)
 //   ContextError      the stored rows cannot make a valid request
 //   TypeError         a programming error (a caller or provider broke its contract)
@@ -17,7 +17,7 @@ import { buildContext } from './context.js'
 
 // The database limit for a message. Longer output is a failure: it is never truncated and never given a marker.
 export const MAX_REPLY_CODE_POINTS = 8000
-export const OUTPUT_FAILURE_REASONS = Object.freeze(['malformed_result', 'invalid_text', 'blank', 'oversize'])
+export const OUTPUT_FAILURE_REASONS = Object.freeze(['malformed_result', 'invalid_text', 'blank', 'oversize', 'truncated'])
 
 export class AiOutputError extends Error {
   constructor(reason, { replyChars } = {}) {
@@ -43,12 +43,15 @@ function normalizeUsage(usage) {
 }
 
 // Text: a string, well formed, no NUL, not blank, at most 8000 code points, returned exactly as the provider gave it.
-// Metadata (finishReason, usage) is kept when valid; invalid metadata is normalized ('other' / null), because it is
-// informational and must not fail a good reply.
+// finishReason "length" means the provider stopped at its token limit: the reply is incomplete and is a failure
+// ('truncated'), never returned or persisted as an answer. Other metadata (finishReason, usage) is kept when valid;
+// invalid metadata is normalized ('other' / null), because it is informational and must not fail a good reply.
 export function validateProviderResult(result) {
   if (result === null || typeof result !== 'object' || Array.isArray(result)) throw new AiOutputError('malformed_result')
   const { text } = result
   if (typeof text !== 'string') throw new AiOutputError('malformed_result')
+  // An incomplete generation (token limit hit) is never usable. Only a length is kept, never the text.
+  if (result.finishReason === 'length') throw new AiOutputError('truncated', { replyChars: codePoints(text) })
   if (!text.isWellFormed() || text.includes('\u0000')) throw new AiOutputError('invalid_text')
   if (text.trim() === '') throw new AiOutputError('blank')
   const replyChars = codePoints(text)
