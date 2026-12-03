@@ -24,7 +24,7 @@ test('General AI: the exact approved prompt, the persisted history, and the conf
   assert.equal(call.system, GENERAL_AI_PROMPT)
   assert.deepEqual(call.messages.map((m) => `${m.role}:${m.content}`), ['user:first', 'assistant:answer', 'user:second'])
   assert.equal(call.model, 'fake-model')
-  assert.equal(call.maxOutputTokens, 1500)
+  assert.equal(call.maxOutputTokens, 1400)
   assert.ok(call.signal instanceof AbortSignal)
   assert.equal(call.signal.aborted, false)
   assert.ok(result.text.startsWith('[FAKE PROVIDER - TEST ONLY]'))
@@ -162,7 +162,7 @@ test('oversize, blank, invalid and malformed output are failures with a reason, 
   for (const bad of [null, undefined, 'a string', 42, true, [], ['text'], {}, { text: 42 }, { text: null }, { text: ['x'] }, { content: 'wrong field' }]) {
     assert.equal(await reasonOf(bad), 'malformed_result', JSON.stringify(bad))
   }
-  assert.deepEqual([...OUTPUT_FAILURE_REASONS], ['malformed_result', 'invalid_text', 'blank', 'oversize'])
+  assert.deepEqual([...OUTPUT_FAILURE_REASONS], ['malformed_result', 'invalid_text', 'blank', 'oversize', 'truncated'])
   // through the whole pipeline, with the fake provider's scripted shapes
   for (const [behavior, reason] of [[{ oversize: true }, 'oversize'], [{ blank: true }, 'blank'], [{ returns: { text: 42 } }, 'malformed_result'], [{ returns: null }, 'malformed_result']]) {
     await assert.rejects(run(createFakeProvider({ script: [behavior] })), (error) => error instanceof AiOutputError && error.reason === reason, reason)
@@ -187,8 +187,8 @@ test('AiOutputError keeps no text: only a reason and, for oversize, a length', (
 })
 
 test('finishReason and usage are preserved when valid, normalized when not (metadata never fails a good reply)', async () => {
-  const kept = await run(createFakeProvider({ script: [{ reply: 'ok', finishReason: 'length', usage: { in: 10, out: 20 } }] }))
-  assert.equal(kept.finishReason, 'length')
+  const kept = await run(createFakeProvider({ script: [{ reply: 'ok', finishReason: 'stop', usage: { in: 10, out: 20 } }] }))
+  assert.equal(kept.finishReason, 'stop')
   assert.deepEqual(kept.usage, { in: 10, out: 20 })
   assert.equal((await run(createFakeProvider({ script: [{ reply: 'ok', usage: null }] }))).usage, null)
   const spy = (extra) => ({ generate: async () => ({ text: 'ok', ...extra }) })
