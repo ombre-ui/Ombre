@@ -316,7 +316,7 @@ test('19 no upstream response body or message is exposed in any error', async ()
     const { provider } = setup(respond)
     const error = await failure(provider.generate(req({ system: 'SECRET-SYSTEM', messages: [{ role: 'user', content: 'SECRET-USER' }] })))
     assertNoLeak(error, SECRET, 'SECRET-SYSTEM', 'SECRET-USER', KEY)
-    assert.deepEqual(Object.keys(error).sort().filter((k) => !['kind', 'phase', 'status', 'usage'].includes(k)), ['name'].filter(() => false))
+    assert.ok(Object.keys(error).every((k) => ['name', 'kind', 'phase', 'status', 'usage'].includes(k)), Object.keys(error).join(','))
     assert.ok(PROVIDER_ERROR_PHASES.includes(error.phase))
   }
 })
