@@ -20,6 +20,9 @@ export function scanBundleText(file, text, env = {}) {
   if (/@supabase\/(ssr|supabase-js)/.test(text)) problems.push(`${file}: bundles a Supabase library (the browser must not talk to Supabase)`)
   if (/\.supabase\.co/.test(text)) problems.push(`${file}: contains a supabase.co URL`)
   if (/sb_publishable_[A-Za-z0-9_-]+/.test(text)) problems.push(`${file}: contains a Supabase publishable key (not needed in the browser)`)
+  if (/AIza[0-9A-Za-z_-]{35}/.test(text)) problems.push(`${file}: contains a Google API key`)
+  if (/GEMINI_API_KEY|VITE_GEMINI/.test(text)) problems.push(`${file}: references a server-only Gemini variable`)
+  if (/generativelanguage\.googleapis\.com/.test(text)) problems.push(`${file}: contains the Gemini API host (the browser must not call the provider)`)
   for (const m of text.matchAll(JWT)) {
     try {
       const payload = JSON.parse(Buffer.from(m[0].split('.')[1], 'base64url').toString('utf8'))
@@ -50,7 +53,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`bundle check: ${dist} does not exist`)
     process.exit(1)
   }
-  const env = { SUPABASE_URL: process.env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY }
+  const env = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  }
   const problems = scanDist(dist, env)
   if (problems.length) {
     console.error(problems.join('\n'))

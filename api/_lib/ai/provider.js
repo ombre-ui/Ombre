@@ -12,12 +12,19 @@
 //
 // Failures reject with AiProviderError. A provider never throws, returns or logs anything that contains the
 // upstream response body, an upstream message, a request payload or a credential: the error carries only a fixed
-// `kind` and, optionally, the upstream HTTP status.
+// `kind` and, optionally, the upstream HTTP status, a fixed `phase` and the token usage when the provider reported it.
+//
+// Phase (optional, says where the failure happened; it never changes the kind):
+//   not_sent          nothing was sent upstream (for example the signal was already aborted)
+//   http_error        the upstream answered with a non-2xx status
+//   sent_no_response  the request was sent but no complete response arrived (network failure, abort, deadline)
+//   ok_unusable       the upstream answered 2xx but the answer is unusable (malformed, empty, blocked)
 //
 // Deadline vs abort: when the signal aborts because a deadline passed (AbortSignal.timeout), signal.reason is a
 // TimeoutError and the provider rejects with kind 'timeout'; any other abort rejects with kind 'aborted'.
 
 export const PROVIDER_ERROR_KINDS = Object.freeze(['timeout', 'unavailable', 'rate_limited', 'malformed', 'refused', 'aborted'])
+export const PROVIDER_ERROR_PHASES = Object.freeze(['not_sent', 'http_error', 'sent_no_response', 'ok_unusable'])
 export const FINISH_REASONS = Object.freeze(['stop', 'length', 'other'])
 export const MESSAGE_ROLES = Object.freeze(['user', 'assistant'])
 
@@ -32,6 +39,19 @@ export class AiProviderError extends Error {
     this.kind = kind
     const status = options && options.status
     if (Number.isInteger(status) && status >= 100 && status <= 599) this.status = status
+    const phase = options && options.phase
+    if (PROVIDER_ERROR_PHASES.includes(phase)) this.phase = phase
+    const usage = options && options.usage
+    if (
+      usage !== null &&
+      typeof usage === 'object' &&
+      Number.isInteger(usage.in) &&
+      usage.in >= 0 &&
+      Number.isInteger(usage.out) &&
+      usage.out >= 0
+    ) {
+      this.usage = Object.freeze({ in: usage.in, out: usage.out }) // counts only, copied
+    }
   }
 }
 
