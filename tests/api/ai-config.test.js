@@ -8,7 +8,7 @@ const base = (over = {}) => ({ AI_PROVIDER: 'fake', AI_MODEL: 'fake-model', VERC
 test('the approved defaults are exactly: 1400 output tokens, 60000 input characters, 40 history messages', () => {
   assert.deepEqual({ ...AI_DEFAULTS }, { maxOutputTokens: 1400, inputCharBudget: 60000, historyMaxMessages: 40, timeoutMs: 30000 })
   assert.ok(Object.isFrozen(AI_DEFAULTS))
-  assert.deepEqual([...SUPPORTED_PROVIDERS], ['fake'])
+  assert.deepEqual([...SUPPORTED_PROVIDERS], ['fake', 'gemini'])
 })
 
 test('a minimal environment yields a frozen config with the approved defaults and nothing else', () => {
@@ -70,8 +70,8 @@ test('errors are AiConfigError (a ConfigError), name the variable, and never ech
   }
 })
 
-test('only the fake provider is supported in S4', () => {
-  for (const provider of ['nvidia', 'cloudflare', 'openai', 'FAKE', 'fake2']) {
+test('only the fake and gemini providers are supported', () => {
+  for (const provider of ['nvidia', 'cloudflare', 'openai', 'FAKE', 'fake2', 'GEMINI', 'gemini2']) {
     assert.throws(() => loadAiConfig(base({ AI_PROVIDER: provider })), AiConfigError, provider)
   }
 })
