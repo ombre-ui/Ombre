@@ -25,6 +25,11 @@ const MESSAGES = {
   ai_unavailable: 'The AI service is temporarily unavailable. Try again shortly.',
   ai_timeout: 'The AI service took too long to respond. Try again.',
   ai_failed: 'The AI service could not produce a response. Try again.',
+  generation_in_progress: 'A reply is already being prepared for this message.',
+  quota_exceeded: 'You have reached your usage limit for now. You can continue after the limit resets.',
+  request_too_large: 'This conversation is too long to continue in one request. Start a new conversation.',
+  mentor_locked: 'This mentor is not included in your plan.',
+  ai_budget_exhausted: 'The AI service is at capacity right now. Try again later.',
   internal_error: 'Something went wrong.',
 }
 
@@ -35,6 +40,7 @@ export class ApiError extends Error {
     this.status = status
     this.code = code
     this.headers = options.headers || null
+    this.resetAt = options.resetAt || null // ISO 8601 time when a limit resets, when known (never a token count)
     this.cause = options.cause
   }
   get publicMessage() {

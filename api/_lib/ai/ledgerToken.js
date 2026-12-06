@@ -224,3 +224,47 @@ export function signLedgerToken(domain, fields, secret, { now = currentSeconds()
   if (typeof secret !== 'string' || !SECRET_RE.test(secret)) fail('bad_secret')
   return hmacSha256Hex(Buffer.from(secret, 'utf8'), Buffer.from(canonical, 'utf8'))
 }
+
+// ---- A5.2a: selfcheck token and secret validation ---------------------------------------------------------------
+// The selfcheck proves that the BFF's key text equals the Vault key without writing a ledger row. It has its own
+// domain, so a selfcheck signature can never verify as a reserve or settle one (and neither can verify as a
+// selfcheck one). It is deliberately NOT part of LEDGER_DOMAINS / LAYOUTS: the reserve and settle layouts and the
+// set of ledger domains are frozen by the A5.2 Step 2 tests.
+// SELFCHECK message (4 fields, LF-joined like the others):
+//   1 domain 'ombre.ai.ledger.selfcheck.v1'   2 user id   3 iat   4 exp
+// SQL equivalent: concat_ws(E'\n', 'ombre.ai.ledger.selfcheck.v1', uid::text, iat::text, exp::text)
+export const LEDGER_SELFCHECK_DOMAIN = 'ombre.ai.ledger.selfcheck.v1'
+
+// True when `secret` has the shape the signer accepts. It never reveals why it is false.
+export function isLedgerSecret(secret) {
+  return typeof secret === 'string' && SECRET_RE.test(secret)
+}
+
+export function canonicalSelfcheckMessage(fields) {
+  if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) fail('bad_fields')
+  const names = ['userId', 'iat', 'exp']
+  for (const key of Object.keys(fields)) {
+    if (!names.includes(key)) fail('unexpected_field')
+  }
+  for (const name of names) {
+    if (!Object.hasOwn(fields, name) || fields[name] === undefined) fail('missing_field')
+  }
+  const parts = [
+    LEDGER_SELFCHECK_DOMAIN,
+    encodeField('uuid', fields.userId),
+    encodeField('time', fields.iat),
+    encodeField('time', fields.exp),
+  ]
+  if (fields.exp <= fields.iat) fail('exp_not_after_iat')
+  return parts.join('\n')
+}
+
+// Same order of checks as signLedgerToken: fields, clock value, window, then the secret.
+export function signSelfcheckToken(fields, secret, { now = currentSeconds() } = {}) {
+  const canonical = canonicalSelfcheckMessage(fields)
+  assertNow(now)
+  const problem = ledgerWindowProblem(fields.iat, fields.exp, now)
+  if (problem !== null) fail(problem)
+  if (!isLedgerSecret(secret)) fail('bad_secret')
+  return hmacSha256Hex(Buffer.from(secret, 'utf8'), Buffer.from(canonical, 'utf8'))
+}
