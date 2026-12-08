@@ -173,25 +173,32 @@ async function callRpc(rpc, name, args) {
 
 // ---------- the ledger ----------
 
+// createLedgerClient binds NO database client. Every call receives the `rpc` of THAT request (the caller's own supabase-js
+// `client.rpc`, which carries the caller's JWT), so one long-lived instance can serve many users without ever sending
+// one user's call through another user's client. The only shared state is the readiness cache: whether the server's key
+// matches Vault and whether the runtime switch is on. That is global, holds no client and no user, and is cached
+// shorter when negative.
+//
 // rpc:  (name, args) => Promise<{ data, error, status? }>
 // now:  () => epoch milliseconds (injectable for tests)
-export function createLedger({
+export function createLedgerClient({
   secret,
-  rpc,
   now = Date.now,
   positiveTtlMs = SELFCHECK_POSITIVE_TTL_MS,
   negativeTtlMs = SELFCHECK_NEGATIVE_TTL_MS,
   lifetimeSeconds,
 } = {}) {
   if (!isLedgerSecret(secret)) throw new TypeError('The ledger needs a valid HMAC key.')
-  if (typeof rpc !== 'function') throw new TypeError('The ledger needs an rpc function.')
   const seconds = () => Math.floor(now() / 1000)
   const windowNow = () => ledgerTokenWindow(lifetimeSeconds === undefined ? { now: seconds() } : { now: seconds(), lifetimeSeconds })
+  const needRpc = (rpc) => {
+    if (typeof rpc !== 'function') throw new TypeError('An rpc function is required for every ledger call.')
+  }
 
   let cached = null // { at, ready, reason }
   let pending = null
 
-  async function runSelfcheck(userId) {
+  async function runSelfcheck(rpc, userId) {
     const { iat, exp } = windowNow()
     const sig = signSelfcheckToken({ userId, iat, exp }, secret, { now: iat })
     const result = await callRpc(rpc, 'ai_ledger_selfcheck', { p_iat: iat, p_exp: exp, p_sig: sig })
@@ -203,16 +210,17 @@ export function createLedger({
     return { ready: true, reason: 'ready' }
   }
 
-  // Database-side readiness: the env key matches the Vault key AND ai_runtime_state.enabled. Never throws. The result is
-  // cached (shorter when negative) and concurrent callers share one call.
-  async function checkReadiness(userId) {
+  // Database-side readiness: the env key matches the Vault key AND ai_runtime_state.enabled. Never throws (except for a
+  // missing rpc, a programming error). Concurrent callers share one call.
+  async function checkReadiness(rpc, userId) {
+    needRpc(rpc)
     const t = now()
     if (cached !== null) {
       const ttl = cached.ready ? positiveTtlMs : negativeTtlMs
       if (t - cached.at < ttl) return { ready: cached.ready, reason: cached.reason }
     }
     if (pending === null) {
-      pending = runSelfcheck(userId)
+      pending = runSelfcheck(rpc, userId)
         .catch(() => ({ ready: false, reason: 'unavailable' }))
         .then((outcome) => {
           cached = { at: now(), ...outcome }
@@ -227,8 +235,8 @@ export function createLedger({
   }
 
   // Throws 503 ai_unavailable unless ready. The error carries only a fixed `reason` code.
-  async function requireReady(userId) {
-    const { ready, reason } = await checkReadiness(userId)
+  async function requireReady(rpc, userId) {
+    const { ready, reason } = await checkReadiness(rpc, userId)
     if (!ready) {
       const error = unavailable()
       error.reason = reason
@@ -237,7 +245,8 @@ export function createLedger({
   }
 
   // Reserve capacity for one generation. Throws ApiError for every status except reserved / already_generated.
-  async function reserve(fields) {
+  async function reserve(rpc, fields) {
+    needRpc(rpc)
     const { iat, exp } = windowNow()
     const signed = {
       userId: fields.userId,
@@ -274,7 +283,8 @@ export function createLedger({
 
   // Settle one reservation exactly once. A transport failure is retried ONCE with the same (idempotent) call; a database
   // error is not retried. `content` (the reply text) is allowed only for outcome 'success'.
-  async function settle(fields) {
+  async function settle(rpc, fields) {
+    needRpc(rpc)
     const content = fields.content === undefined ? null : fields.content
     if (content !== null && (typeof content !== 'string' || fields.outcome !== 'success')) {
       throw new TypeError('Reply content is allowed only for a success settlement.')
@@ -316,4 +326,18 @@ export function createLedger({
   }
 
   return Object.freeze({ checkReadiness, requireReady, reserve, settle })
+}
+
+// Convenience binder kept for tests and simple callers: ONE fixed rpc for the lifetime of the object. Do not use it for a
+// long-lived instance shared across requests; use createLedgerClient and pass each request's own rpc.
+export function createLedger({ secret, rpc, ...options } = {}) {
+  if (!isLedgerSecret(secret)) throw new TypeError('The ledger needs a valid HMAC key.')
+  if (typeof rpc !== 'function') throw new TypeError('The ledger needs an rpc function.')
+  const client = createLedgerClient({ secret, ...options })
+  return Object.freeze({
+    checkReadiness: (userId) => client.checkReadiness(rpc, userId),
+    requireReady: (userId) => client.requireReady(rpc, userId),
+    reserve: (fields) => client.reserve(rpc, fields),
+    settle: (fields) => client.settle(rpc, fields),
+  })
 }
