@@ -389,7 +389,7 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
-  v_now timestamptz := clock_timestamp();
+  v_now timestamptz;
   v_problem text;
   v_state private.ai_runtime_state;
   v_conv_mentor text;
@@ -445,6 +445,9 @@ begin
 
   -- 3. serialise this user's admission, settlement and expiry
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('ombre.ai.user:' || v_uid::text, 0));
+  -- the lifecycle clock is read only once this user's lock is held, so every row committed by a transaction that held
+  -- the lock earlier has created_at <= v_now and is counted by the usage snapshot
+  v_now := clock_timestamp();
 
   -- 4. release stale reservations (charged at their estimate) before anything is counted
   perform private.ai_expire_stale(v_uid, 100);
@@ -608,7 +611,7 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
-  v_now timestamptz := clock_timestamp();
+  v_now timestamptz;
   v_problem text;
   v_ev private.generation_events;
   v_bp private.ai_budget_periods;
@@ -653,6 +656,7 @@ begin
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('ombre.ai.user:' || v_uid::text, 0));
+  v_now := clock_timestamp();
 
   select * into v_ev from private.generation_events e
    where e.id = p_event_id and e.user_id = v_uid and e.request_id = p_request_id for update;
